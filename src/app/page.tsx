@@ -1,54 +1,20 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import ForecastCard from "@/components/ForecastCard";
 import ForecastChart from "@/components/ForecastChart";
 
-// ─── City Data ─────────────────────────────────────────────────────────────
+// ─── Types ─────────────────────────────────────────────────────────────────
 
-interface City {
+interface GeoCity {
+  id: number;
   name: string;
   country: string;
+  country_code: string;
   latitude: number;
   longitude: number;
-  emoji: string;
+  admin1?: string;
 }
-
-const CITIES: City[] = [
-  { name: "Delhi", country: "India", latitude: 28.6139, longitude: 77.2090, emoji: "🇮🇳" },
-  { name: "Mumbai", country: "India", latitude: 19.0760, longitude: 72.8777, emoji: "🇮🇳" },
-  { name: "Kolkata", country: "India", latitude: 22.5726, longitude: 88.3639, emoji: "🇮🇳" },
-  { name: "Chennai", country: "India", latitude: 13.0827, longitude: 80.2707, emoji: "🇮🇳" },
-  { name: "Bangalore", country: "India", latitude: 12.9716, longitude: 77.5946, emoji: "🇮🇳" },
-  { name: "Hyderabad", country: "India", latitude: 17.3850, longitude: 78.4867, emoji: "🇮🇳" },
-  { name: "Ahmedabad", country: "India", latitude: 23.0225, longitude: 72.5714, emoji: "🇮🇳" },
-  { name: "Pune", country: "India", latitude: 18.5204, longitude: 73.8567, emoji: "🇮🇳" },
-  { name: "Jaipur", country: "India", latitude: 26.9124, longitude: 75.7873, emoji: "🇮🇳" },
-  { name: "Lucknow", country: "India", latitude: 26.8467, longitude: 80.9462, emoji: "🇮🇳" },
-  { name: "Kanpur", country: "India", latitude: 26.4499, longitude: 80.3319, emoji: "🇮🇳" },
-  { name: "New York", country: "USA", latitude: 40.7128, longitude: -74.0060, emoji: "🇺🇸" },
-  { name: "Los Angeles", country: "USA", latitude: 34.0522, longitude: -118.2437, emoji: "🇺🇸" },
-  { name: "London", country: "UK", latitude: 51.5074, longitude: -0.1278, emoji: "🇬🇧" },
-  { name: "Beijing", country: "China", latitude: 39.9042, longitude: 116.4074, emoji: "🇨🇳" },
-  { name: "Shanghai", country: "China", latitude: 31.2304, longitude: 121.4737, emoji: "🇨🇳" },
-  { name: "Tokyo", country: "Japan", latitude: 35.6762, longitude: 139.6503, emoji: "🇯🇵" },
-  { name: "Dubai", country: "UAE", latitude: 25.2048, longitude: 55.2708, emoji: "🇦🇪" },
-  { name: "Paris", country: "France", latitude: 48.8566, longitude: 2.3522, emoji: "🇫🇷" },
-  { name: "Berlin", country: "Germany", latitude: 52.5200, longitude: 13.4050, emoji: "🇩🇪" },
-];
-
-// ─── AQI Helpers ───────────────────────────────────────────────────────────
-
-function getAqiLabel(aqi: number) {
-  if (aqi <= 50) return { label: "Good", color: "#22c55e", bg: "rgba(34,197,94,0.12)" };
-  if (aqi <= 100) return { label: "Moderate", color: "#eab308", bg: "rgba(234,179,8,0.12)" };
-  if (aqi <= 150) return { label: "Unhealthy (Sensitive)", color: "#f97316", bg: "rgba(249,115,22,0.12)" };
-  if (aqi <= 200) return { label: "Unhealthy", color: "#ef4444", bg: "rgba(239,68,68,0.12)" };
-  if (aqi <= 300) return { label: "Very Unhealthy", color: "#a855f7", bg: "rgba(168,85,247,0.12)" };
-  return { label: "Hazardous", color: "#7f1d1d", bg: "rgba(127,29,29,0.2)" };
-}
-
-// ─── Types ─────────────────────────────────────────────────────────────────
 
 interface Pollutants {
   "PM2.5": number;
@@ -57,305 +23,480 @@ interface Pollutants {
   NO2: number;
   SO2: number;
   O3: number;
-  NH3: number;
 }
+
+// ─── Helpers ───────────────────────────────────────────────────────────────
+
+function countryFlag(code: string): string {
+  if (!code || code.length !== 2) return "🌍";
+  return String.fromCodePoint(
+    ...code.toUpperCase().split("").map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)
+  );
+}
+
+function getAqiInfo(aqi: number) {
+  if (aqi <= 50) return { label: "Good", color: "#3ecf8e", border: "rgba(62,207,142,0.3)" };
+  if (aqi <= 100) return { label: "Moderate", color: "#f5a623", border: "rgba(245,166,35,0.3)" };
+  if (aqi <= 150) return { label: "Sensitive Groups", color: "#ff7d3f", border: "rgba(255,125,63,0.3)" };
+  if (aqi <= 200) return { label: "Unhealthy", color: "#ff4d4d", border: "rgba(255,77,77,0.3)" };
+  if (aqi <= 300) return { label: "Very Unhealthy", color: "#cf6ee4", border: "rgba(207,110,228,0.3)" };
+  return { label: "Hazardous", color: "#e83a3a", border: "rgba(232,58,58,0.3)" };
+}
+
+// ─── Static Data ────────────────────────────────────────────────────────────
+
+const AQI_SCALE = [
+  { range: "0–50", label: "Good", color: "#3ecf8e", desc: "Air quality is satisfactory and poses little or no risk.", icon: "○" },
+  { range: "51–100", label: "Moderate", color: "#f5a623", desc: "Acceptable quality; some concern for unusually sensitive people.", icon: "◐" },
+  { range: "101–150", label: "Sensitive Groups", color: "#ff7d3f", desc: "Sensitive individuals should limit prolonged outdoor exertion.", icon: "◑" },
+  { range: "151–200", label: "Unhealthy", color: "#ff4d4d", desc: "Everyone may begin to experience adverse health effects.", icon: "●" },
+  { range: "201–300", label: "Very Unhealthy", color: "#cf6ee4", desc: "Health alert: emergency conditions for the general public.", icon: "⬛" },
+  { range: "300+", label: "Hazardous", color: "#e83a3a", desc: "Serious risk of health effects. Avoid all outdoor activity.", icon: "✕" },
+];
+
+const HOW_IT_WORKS = [
+  { step: "01", title: "City Lookup", desc: "Type any city name. The Open-Meteo geocoding API resolves it to exact latitude and longitude instantly — no manual coordinates needed." },
+  { step: "02", title: "Live Data Pull", desc: "The backend fetches PM2.5, PM10, NO₂, SO₂, O₃ and CO hourly readings from the Open-Meteo Air Quality API for the past 3 days + today." },
+  { step: "03", title: "Feature Build", desc: "Daily averages and 3-day AQI lag features (AQI_lag1, AQI_lag2, AQI_lag3, AQI_roll3) are computed to feed the model." },
+  { step: "04", title: "RF Inference", desc: "A trained Random Forest regressor predicts the next 3 days of US AQI. The ensemble of 100+ decision trees handles non-linear pollutant interactions." },
+];
+
+const STATS = [
+  { value: "10K+", label: "Cities" },
+  { value: "6", label: "Pollutants" },
+  { value: "3-Day", label: "Forecast" },
+  { value: "Random Forest", label: "Model" },
+];
 
 // ─── Component ─────────────────────────────────────────────────────────────
 
 export default function Home() {
   const [query, setQuery] = useState("");
-  const [selectedCity, setSelectedCity] = useState<City | null>(null);
+  const [suggestions, setSuggestions] = useState<GeoCity[]>([]);
+  const [selectedCity, setSelectedCity] = useState<GeoCity | null>(null);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [geoLoading, setGeoLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [forecast, setForecast] = useState<number[] | null>(null);
   const [currentAqi, setCurrentAqi] = useState<number | null>(null);
   const [pollutants, setPollutants] = useState<Pollutants | null>(null);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
-  const filtered = query.trim().length > 0
-    ? CITIES.filter(c =>
-      c.name.toLowerCase().includes(query.toLowerCase()) ||
-      c.country.toLowerCase().includes(query.toLowerCase())
-    )
-    : CITIES;
+  // ── Geocoding ───────────────────────────────────────────────────────────
+  const fetchSuggestions = useCallback(async (s: string) => {
+    if (s.trim().length < 2) { setSuggestions([]); return; }
+    setGeoLoading(true);
+    try {
+      const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(s)}&count=8&language=en&format=json`);
+      const data = await res.json();
+      // Filter out results that don't have coordinates
+      const results = (data.results ?? []).filter((c: GeoCity) => typeof c.latitude === "number" && typeof c.longitude === "number");
+      setSuggestions(results);
+    } catch { setSuggestions([]); }
+    finally { setGeoLoading(false); }
+  }, []);
 
-  // Close dropdown on outside click
+  const handleQueryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setQuery(val);
+    setSelectedCity(null);
+    setShowDropdown(true);
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    debounceTimer.current = setTimeout(() => fetchSuggestions(val), 300);
+  };
+
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
+    const h = (e: MouseEvent) => {
       if (
         dropdownRef.current && !dropdownRef.current.contains(e.target as Node) &&
         inputRef.current && !inputRef.current.contains(e.target as Node)
-      ) {
-        setShowDropdown(false);
-      }
+      ) setShowDropdown(false);
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
   }, []);
 
-  const selectCity = (city: City) => {
+  const selectCity = (city: GeoCity) => {
     setSelectedCity(city);
     setQuery(city.name);
     setShowDropdown(false);
-    setForecast(null);
-    setCurrentAqi(null);
-    setPollutants(null);
-    setError(null);
+    setSuggestions([]);
+    setForecast(null); setCurrentAqi(null); setPollutants(null); setError(null);
   };
 
+  // ── Predict ─────────────────────────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCity) {
-      setError("Please select a city from the dropdown.");
-      return;
-    }
-
-    setError(null);
-    setForecast(null);
-    setCurrentAqi(null);
-    setPollutants(null);
+    if (!selectedCity) { setError("Select a city first."); return; }
+    setError(null); setForecast(null); setCurrentAqi(null); setPollutants(null);
     setLoading(true);
-
     try {
       const res = await fetch("/api/predict", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          latitude: selectedCity.latitude,
-          longitude: selectedCity.longitude,
-        }),
+        body: JSON.stringify({ latitude: selectedCity.latitude, longitude: selectedCity.longitude }),
       });
-
       const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || "Prediction failed. Please try again.");
-      }
-
-      const values: number[] = Array.isArray(data.forecast) ? data.forecast : [];
-      if (values.length === 0) throw new Error("Unexpected response from server.");
-
-      setForecast(values.slice(0, 3));
+      if (!res.ok) throw new Error(data.error || "Prediction failed.");
+      const vals: number[] = Array.isArray(data.forecast) ? data.forecast : [];
+      if (!vals.length) throw new Error("No forecast returned.");
+      setForecast(vals.slice(0, 3));
       setCurrentAqi(data.currentAqi ?? null);
       setPollutants(data.pollutants ?? null);
+      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
 
-  const aqiInfo = currentAqi !== null ? getAqiLabel(currentAqi) : null;
+  const aqiInfo = currentAqi !== null ? getAqiInfo(currentAqi) : null;
+  const hasResults = currentAqi !== null || (forecast && forecast.length > 0);
 
   return (
-    <main className="relative min-h-screen overflow-x-hidden pb-20">
-      {/* Animated background blobs */}
-      <div className="blob blob-1" />
-      <div className="blob blob-2" />
-      <div className="blob blob-3" />
+    <div className="relative z-10">
 
-      <div className="relative z-10 mx-auto max-w-3xl px-4 pt-16 sm:px-6">
-        {/* ── Hero ── */}
-        <div className="mb-12 text-center animate-fade-in-up">
-          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-widest text-indigo-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-400 animate-pulse" />
-            Live Data · ML-Powered Forecasting
+      {/* ── NAV ─────────────────────────────────────────────────────────── */}
+      <nav className="site-nav">
+        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "0 1.5rem", height: 52, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+            <span style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: "0.9rem", color: "#f0f0f0", letterSpacing: "-0.02em" }}>AQI_FORECAST</span>
+            <span className="tag tag-accent">BETA</span>
           </div>
-          <h1 className="mt-3 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl md:text-6xl">
-            <span className="bg-gradient-to-r from-indigo-400 via-sky-400 to-emerald-400 bg-clip-text text-transparent">
-              AI-Powered AQI
-            </span>
-            <br />
-            <span className="text-white">3-Day Forecast</span>
-          </h1>
-          <p className="mt-4 text-base text-white/50 sm:text-lg">
-            Select a city — real-time air quality data fetches automatically
-          </p>
+          <div style={{ display: "flex", alignItems: "center", gap: "2rem" }}>
+            <a href="#how-it-works" style={{ fontSize: "0.8rem", color: "var(--muted-hi)", textDecoration: "none", letterSpacing: "0.02em" }} className="hover:text-[var(--text)] transition-colors">How it works</a>
+            <a href="#aqi-scale" style={{ fontSize: "0.8rem", color: "var(--muted-hi)", textDecoration: "none", letterSpacing: "0.02em" }} className="hover:text-[var(--text)] transition-colors">AQI Scale</a>
+            <a href="#predict" style={{ fontSize: "0.8rem", color: "var(--muted-hi)", textDecoration: "none", letterSpacing: "0.02em" }} className="hover:text-[var(--text)] transition-colors">Predict</a>
+          </div>
         </div>
+      </nav>
 
-        {/* ── Search Form ── */}
-        <form
-          onSubmit={handleSubmit}
-          className="glass rounded-3xl p-6 shadow-2xl sm:p-8 animate-fade-in-up delay-100"
-        >
-          <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-white/40">
-            Choose a City
-          </h2>
+      <div style={{ maxWidth: 1100, margin: "0 auto", padding: "0 1.5rem" }}>
 
-          {/* City search input */}
-          <div className="relative">
-            <div className="relative flex items-center">
-              <span className="absolute left-4 text-lg pointer-events-none">🔍</span>
-              <input
-                ref={inputRef}
-                id="city-search"
-                type="text"
-                placeholder="Search city (e.g. Delhi, Mumbai, London...)"
-                className="input-field w-full pl-11 pr-4"
-                value={query}
-                onChange={e => {
-                  setQuery(e.target.value);
-                  setSelectedCity(null);
-                  setShowDropdown(true);
-                }}
-                onFocus={() => setShowDropdown(true)}
-                autoComplete="off"
-              />
-              {selectedCity && (
-                <span className="absolute right-4 text-emerald-400 text-sm font-medium">✓ Selected</span>
-              )}
-            </div>
+        {/* ── HERO ────────────────────────────────────────────────────────── */}
+        <section style={{ paddingTop: "5rem", paddingBottom: "5rem" }} className="fade-up">
 
-            {/* Dropdown */}
-            {showDropdown && filtered.length > 0 && (
-              <div
-                ref={dropdownRef}
-                className="absolute z-50 mt-2 w-full rounded-xl border border-white/10 bg-[#0f1117] shadow-2xl overflow-hidden"
-                style={{ maxHeight: "280px", overflowY: "auto" }}
-              >
-                {filtered.slice(0, 12).map(city => (
-                  <button
-                    key={`${city.name}-${city.country}`}
-                    type="button"
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-white/8 transition-colors"
-                    onClick={() => selectCity(city)}
-                  >
-                    <span className="text-xl">{city.emoji}</span>
-                    <span className="flex flex-col">
-                      <span className="text-sm font-semibold text-white">{city.name}</span>
-                      <span className="text-xs text-white/40">{city.country}</span>
-                    </span>
-                    <span className="ml-auto text-xs text-white/25 font-mono">
-                      {city.latitude.toFixed(2)}, {city.longitude.toFixed(2)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
+
+          <h1 style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: "clamp(2.4rem, 6vw, 4.5rem)", lineHeight: 1.05, letterSpacing: "-0.03em", color: "#f0f0f0", maxWidth: 780, marginBottom: "1.5rem" }}>
+            Air quality forecasts.<br />
+            <span style={{ color: "var(--accent)" }}>Any city.</span> 3 days out.
+          </h1>
+
+          <p style={{ fontSize: "1rem", color: "var(--muted-hi)", maxWidth: 560, lineHeight: 1.7, marginBottom: "2.5rem" }}>
+            Type a city name — we fetch live pollutant readings and run them through a
+            trained Random Forest model to predict the next 3 days of AQI. No manual input. No sign-up.
+          </p>
+
+          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+            <a href="#predict" className="sharp-btn" style={{ width: "auto", padding: "0.75rem 1.5rem", textDecoration: "none", fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: "0.875rem", color: "#080808", display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+              Run Forecast →
+            </a>
+            <a href="#how-it-works" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", padding: "0.75rem 1.5rem", border: "1px solid var(--border-hi)", color: "var(--muted-hi)", fontSize: "0.875rem", textDecoration: "none", transition: "border-color 0.15s, color 0.15s" }}
+              className="hover:border-[var(--text)] hover:text-[var(--text)]">
+              How it works
+            </a>
           </div>
 
-          {/* Selected city pill */}
-          {selectedCity && (
-            <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-4 py-2.5">
-              <span className="text-xl">{selectedCity.emoji}</span>
-              <div>
-                <p className="text-sm font-semibold text-white">{selectedCity.name}, {selectedCity.country}</p>
-                <p className="text-xs text-indigo-300/60">
-                  {selectedCity.latitude.toFixed(4)}° N, {selectedCity.longitude.toFixed(4)}° E
+          {/* Stats strip */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "1px", marginTop: "4rem", border: "1px solid var(--border)" }} className="d2 fade-up">
+            {STATS.map((s) => (
+              <div key={s.label} className="stat-tile">
+                <p style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: "1.25rem", color: "var(--accent)", marginBottom: "0.25rem" }}>{s.value}</p>
+                <p style={{ fontSize: "0.7rem", color: "var(--muted)", letterSpacing: "0.06em", textTransform: "uppercase" }}>{s.label}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <div className="section-divider" />
+
+        {/* ── HOW IT WORKS ─────────────────────────────────────────────────── */}
+        <section id="how-it-works" style={{ paddingBottom: "4rem" }}>
+          <div className="eyebrow" style={{ marginBottom: "1.25rem" }}>
+            <span className="dot" />
+            Pipeline
+          </div>
+          <h2 style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: "clamp(1.6rem, 3.5vw, 2.25rem)", letterSpacing: "-0.025em", marginBottom: "0.75rem", color: "var(--text)" }}>
+            How it works
+          </h2>
+          <p style={{ color: "var(--muted-hi)", fontSize: "0.9rem", maxWidth: 520, lineHeight: 1.7, marginBottom: "2.5rem" }}>
+            From city name to 3-day AQI forecast — fully automated in under 3 seconds.
+          </p>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "1px", background: "var(--border)" }}>
+            {HOW_IT_WORKS.map((s, i) => (
+              <div key={s.step} className="step-card fade-up" style={{ animationDelay: `${i * 0.08}s`, background: "var(--bg-1)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem" }}>
+                  <span className="step-number">Step {s.step}</span>
+                  {i < HOW_IT_WORKS.length - 1 && (
+                    <span style={{ fontFamily: "'Space Mono', monospace", color: "var(--border-hi)", fontSize: "0.9rem" }}>→</span>
+                  )}
+                </div>
+                <h3 style={{ fontWeight: 600, fontSize: "0.95rem", color: "var(--text)", marginBottom: "0.6rem" }}>{s.title}</h3>
+                <p style={{ fontSize: "0.8rem", color: "var(--muted-hi)", lineHeight: 1.65 }}>{s.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Model detail block */}
+          <div className="card" style={{ marginTop: "1px", padding: "1.75rem 2rem", display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: "2rem" }}>
+              <div style={{ flex: 1, minWidth: 240 }}>
+                <p style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.65rem", color: "var(--muted)", letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: "0.75rem" }}>
+                  // model details
+                </p>
+                <h3 style={{ fontWeight: 700, fontSize: "1rem", color: "var(--text)", marginBottom: "0.6rem" }}>
+                  Random Forest Regressor
+                </h3>
+                <p style={{ fontSize: "0.8rem", color: "var(--muted-hi)", lineHeight: 1.65, maxWidth: 440 }}>
+                  An ensemble of decision trees trained on historical atmospheric data.
+                  Each tree independently predicts AQI; the final output is the mean
+                  across all trees, reducing variance and handling the non-linear
+                  interactions between pollutants and lag features.
                 </p>
               </div>
-              <span className="ml-auto text-xs text-indigo-300/50 italic">Data fetched automatically</span>
-            </div>
-          )}
-
-          {/* Error */}
-          {error && (
-            <div className="mt-5 flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-              <span className="mt-0.5 text-lg leading-none">⚠️</span>
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Submit button */}
-          <button
-            id="predict-button"
-            type="submit"
-            disabled={loading || !selectedCity}
-            className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-sky-500 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition-all duration-300 hover:scale-[1.02] hover:shadow-indigo-500/50 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 disabled:scale-100"
-          >
-            {loading ? (
-              <>
-                <span className="spinner" />
-                Fetching live data &amp; forecasting…
-              </>
-            ) : (
-              <>
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
-                </svg>
-                Fetch Live Data &amp; Predict 3-Day AQI
-              </>
-            )}
-          </button>
-        </form>
-
-        {/* ── Results ── */}
-        {(currentAqi !== null || (forecast && forecast.length > 0)) && (
-          <div className="mt-10 animate-fade-in-up space-y-6">
-
-            {/* Current AQI banner */}
-            {currentAqi !== null && aqiInfo && (
-              <div
-                className="rounded-2xl border p-5 flex items-center gap-5"
-                style={{ borderColor: `${aqiInfo.color}40`, background: aqiInfo.bg }}
-              >
-                <div className="flex flex-col">
-                  <span className="text-xs font-semibold uppercase tracking-widest text-white/40">
-                    Current AQI — {selectedCity?.name}
-                  </span>
-                  <span className="mt-1 text-5xl font-extrabold" style={{ color: aqiInfo.color }}>
-                    {currentAqi}
-                  </span>
-                  <span className="mt-1 text-sm font-semibold" style={{ color: aqiInfo.color }}>
-                    {aqiInfo.label}
-                  </span>
-                </div>
-
-                {/* Pollutant pills */}
-                {pollutants && (
-                  <div className="ml-auto grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {([
-                      { k: "PM2.5", u: "µg/m³" },
-                      { k: "PM10", u: "µg/m³" },
-                      { k: "NO2", u: "µg/m³" },
-                      { k: "SO2", u: "µg/m³" },
-                      { k: "O3", u: "µg/m³" },
-                      { k: "NH3", u: "µg/m³" },
-                      { k: "CO", u: "mg/m³" },
-                    ] as { k: keyof Pollutants; u: string }[]).map(({ k, u }) => (
-                      <div key={k} className="flex flex-col items-center rounded-lg border border-white/10 bg-white/5 px-2 py-1.5">
-                        <span className="text-xs text-white/40">{k}</span>
-                        <span className="text-sm font-bold text-white">{pollutants[k]}</span>
-                        <span className="text-[10px] text-white/30">{u}</span>
-                      </div>
-                    ))}
+              <div style={{ minWidth: 200 }}>
+                {[
+                  ["Model", "Random Forest"],
+                  ["Task", "Regression"],
+                  ["Output", "3-Day US AQI"],
+                  ["Data Source", "Open-Meteo API"],
+                  ["AQI Standard", "US EPA"],
+                ].map(([k, v]) => (
+                  <div key={k} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.55rem 0", borderBottom: "1px solid var(--border)" }}>
+                    <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>{k}</span>
+                    <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.75rem", color: "var(--text)", fontWeight: 700 }}>{v}</span>
                   </div>
+                ))}
+              </div>
+            </div>
+            {/* Feature tags */}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+              <span style={{ fontSize: "0.65rem", color: "var(--muted)", fontFamily: "'Space Mono', monospace", marginRight: "0.25rem" }}>FEATURES:</span>
+              {["PM2.5", "PM10", "NO₂", "SO₂", "O₃", "CO", "AQI_lag1", "AQI_lag2", "AQI_lag3", "AQI_roll3"].map(f => (
+                <span key={f} className="tag">{f}</span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <div className="section-divider" />
+
+        {/* ── AQI SCALE ────────────────────────────────────────────────────── */}
+        <section id="aqi-scale" style={{ paddingBottom: "4rem" }}>
+          <div className="eyebrow" style={{ marginBottom: "1.25rem" }}>
+            <span className="dot" />
+            Reference
+          </div>
+          <h2 style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: "clamp(1.6rem, 3.5vw, 2.25rem)", letterSpacing: "-0.025em", marginBottom: "0.75rem" }}>
+            US EPA AQI Scale
+          </h2>
+          <p style={{ color: "var(--muted-hi)", fontSize: "0.9rem", marginBottom: "2.5rem" }}>
+            The standard used to interpret your forecast results.
+          </p>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1px", background: "var(--border)" }}>
+            {AQI_SCALE.map((item, i) => (
+              <div key={item.label} className="aqi-level-card fade-up" style={{ animationDelay: `${i * 0.07}s`, background: "var(--bg-1)" }}>
+                <div style={{ width: 28, height: 28, background: item.color, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.7rem", color: "#080808", fontWeight: 700 }}>{item.icon}</span>
+                </div>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.3rem" }}>
+                    <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.65rem", color: item.color, fontWeight: 700 }}>{item.range}</span>
+                    <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text)" }}>{item.label}</span>
+                  </div>
+                  <p style={{ fontSize: "0.75rem", color: "var(--muted-hi)", lineHeight: 1.55 }}>{item.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <div className="section-divider" />
+
+        {/* ── PREDICT ──────────────────────────────────────────────────────── */}
+        <section id="predict" style={{ paddingBottom: "5rem" }}>
+          <div className="eyebrow" style={{ marginBottom: "1.25rem" }}>
+            <span className="dot" />
+            Live Forecast
+          </div>
+          <h2 style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: "clamp(1.6rem, 3.5vw, 2.25rem)", letterSpacing: "-0.025em", marginBottom: "0.75rem" }}>
+            Check your city
+          </h2>
+          <p style={{ color: "var(--muted-hi)", fontSize: "0.9rem", marginBottom: "2rem" }}>
+            Search any city worldwide — live data fetched automatically.
+          </p>
+
+          <div style={{ maxWidth: 640 }}>
+            <form onSubmit={handleSubmit}>
+              {/* Search input */}
+              <div style={{ marginBottom: "1rem" }}>
+                <label htmlFor="city-search" style={{ display: "block", fontFamily: "'Space Mono', monospace", fontSize: "0.65rem", color: "var(--muted)", letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: "0.4rem" }}>
+                  City Search
+                </label>
+                <div style={{ position: "relative" }}>
+                  <span style={{ position: "absolute", left: "0.875rem", top: "50%", transform: "translateY(-50%)", color: "var(--muted)", fontSize: "0.85rem", pointerEvents: "none" }}>
+                    {geoLoading
+                      ? <span className="spinner" style={{ borderTopColor: "var(--accent)", borderColor: "var(--border-hi)" }} />
+                      : "⌕"}
+                  </span>
+                  <input
+                    ref={inputRef}
+                    id="city-search"
+                    type="text"
+                    className="sharp-input"
+                    placeholder="Type a city name — e.g. Delhi, London, Seoul…"
+                    style={{ paddingLeft: "2.5rem", paddingRight: selectedCity ? "5rem" : "1rem" }}
+                    value={query}
+                    onChange={handleQueryChange}
+                    onFocus={() => { if (suggestions.length > 0) setShowDropdown(true); }}
+                    autoComplete="off"
+                  />
+                  {selectedCity && (
+                    <span style={{ position: "absolute", right: "0.875rem", top: "50%", transform: "translateY(-50%)", fontFamily: "'Space Mono', monospace", fontSize: "0.65rem", color: "var(--accent)", letterSpacing: "0.05em" }}>
+                      ✓ SET
+                    </span>
+                  )}
+
+                  {/* Dropdown */}
+                  {showDropdown && suggestions.length > 0 && (
+                    <div ref={dropdownRef} className="dropdown" style={{ position: "absolute", zIndex: 50, top: "calc(100% + 2px)", left: 0, right: 0 }}>
+                      {suggestions.map((city) => (
+                        <button key={city.id} type="button" className="dropdown-item" onClick={() => selectCity(city)}>
+                          <span style={{ fontSize: "1.1rem", flexShrink: 0 }}>{countryFlag(city.country_code)}</span>
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{city.name}</span>
+                            <span style={{ display: "block", fontSize: "0.7rem", color: "var(--muted-hi)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {[city.admin1, city.country].filter(Boolean).join(", ")}
+                            </span>
+                          </span>
+                          <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.6rem", color: "var(--muted)", flexShrink: 0 }}>
+                            {city.latitude?.toFixed(1) ?? "0.0"}, {city.longitude?.toFixed(1) ?? "0.0"}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* No results */}
+                  {showDropdown && !geoLoading && query.trim().length >= 2 && suggestions.length === 0 && (
+                    <div className="dropdown" style={{ position: "absolute", zIndex: 50, top: "calc(100% + 2px)", left: 0, right: 0, padding: "0.875rem 1rem" }}>
+                      <span style={{ fontSize: "0.8rem", color: "var(--muted-hi)" }}>No cities found for &quot;{query}&quot;</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Selected city row */}
+              {selectedCity && (
+                <div className="card" style={{ padding: "0.75rem 1rem", marginBottom: "1rem", display: "flex", alignItems: "center", gap: "0.75rem", borderColor: "rgba(200,241,53,0.2)" }}>
+                  <span style={{ fontSize: "1.1rem" }}>{countryFlag(selectedCity.country_code)}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {selectedCity.name}{selectedCity.admin1 ? `, ${selectedCity.admin1}` : ""}, {selectedCity.country}
+                    </p>
+                    <p style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.65rem", color: "var(--muted)" }}>
+                      {selectedCity.latitude?.toFixed(4) ?? "0.0000"}° N · {selectedCity.longitude?.toFixed(4) ?? "0.0000"}° E
+                    </p>
+                  </div>
+                  <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.65rem", color: "var(--accent)", letterSpacing: "0.05em" }}>READY</span>
+                </div>
+              )}
+
+              {/* Error */}
+              {error && (
+                <div style={{ padding: "0.75rem 1rem", marginBottom: "1rem", border: "1px solid rgba(255,77,77,0.3)", background: "rgba(255,77,77,0.06)", display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
+                  <span style={{ color: "var(--red)", fontSize: "0.75rem", fontFamily: "'Space Mono', monospace", flexShrink: 0, marginTop: "0.05rem" }}>ERR</span>
+                  <span style={{ fontSize: "0.8rem", color: "var(--red)" }}>{error}</span>
+                </div>
+              )}
+
+              <button type="submit" disabled={loading || !selectedCity} className="sharp-btn">
+                {loading
+                  ? <><span className="spinner" />Fetching data &amp; running model…</>
+                  : <>Run Forecast →</>
+                }
+              </button>
+            </form>
+
+            {/* ── Results ─────────────────────────────────────────────────── */}
+            {hasResults && (
+              <div ref={resultsRef} style={{ marginTop: "2.5rem" }} className="slide-in">
+
+                {/* Current AQI */}
+                {currentAqi !== null && aqiInfo && (
+                  <div className="card" style={{ padding: "1.5rem", marginBottom: "1px", borderColor: aqiInfo.border }}>
+                    <p style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.6rem", color: "var(--muted)", letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: "0.75rem" }}>
+                      // current · {selectedCity?.name}
+                    </p>
+                    <div style={{ display: "flex", alignItems: "flex-end", gap: "1rem", flexWrap: "wrap" }}>
+                      <div>
+                        <span style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: "3.5rem", lineHeight: 1, color: aqiInfo.color }}>{currentAqi}</span>
+                        <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.65rem", color: "var(--muted)", marginLeft: "0.4rem" }}>AQI</span>
+                      </div>
+                      <span style={{ fontSize: "0.75rem", fontWeight: 700, padding: "0.3rem 0.75rem", border: `1px solid ${aqiInfo.border}`, color: aqiInfo.color, background: `${aqiInfo.color}10`, letterSpacing: "0.04em" }}>
+                        {aqiInfo.label}
+                      </span>
+                    </div>
+
+                    {/* Pollutant grid */}
+                    {pollutants && (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: "1px", marginTop: "1.25rem", background: "var(--border)" }}>
+                        {([
+                          { k: "PM2.5", u: "µg/m³" },
+                          { k: "PM10", u: "µg/m³" },
+                          { k: "NO2", u: "µg/m³" },
+                          { k: "SO2", u: "µg/m³" },
+                          { k: "O3", u: "µg/m³" },
+                          { k: "CO", u: "mg/m³" },
+                        ] as { k: keyof Pollutants; u: string }[]).map(({ k, u }) => (
+                          <div key={k} className="pollutant-cell">
+                            <p style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.55rem", color: "var(--muted)", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "0.25rem" }}>{k}</p>
+                            <p style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--text)" }}>{pollutants[k]}</p>
+                            <p style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.5rem", color: "var(--muted)" }}>{u}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Forecast cards */}
+                {forecast && forecast.length > 0 && (
+                  <>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "1px", background: "var(--border)", marginBottom: "1px" }}>
+                      {forecast.map((aqi, idx) => (
+                        <ForecastCard key={idx} day={idx + 1} aqi={aqi} />
+                      ))}
+                    </div>
+                    <ForecastChart data={forecast} />
+                  </>
                 )}
               </div>
             )}
-
-            {/* Forecast */}
-            {forecast && forecast.length > 0 && (
-              <>
-                <h2 className="text-center text-sm font-semibold uppercase tracking-widest text-white/40">
-                  3-Day Forecast
-                </h2>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  {forecast.map((aqi, idx) => (
-                    <ForecastCard key={idx} day={idx + 1} aqi={aqi} />
-                  ))}
-                </div>
-
-                <div className="mt-2">
-                  <ForecastChart data={forecast} />
-                </div>
-              </>
-            )}
           </div>
-        )}
-
-        {/* Footer */}
-        <p className="mt-16 text-center text-xs text-white/20">
-          Live data from{" "}
-          <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-white/40">
-            Open-Meteo Air Quality API
-          </a>{" "}
-          · Forecast by ML model · For informational purposes only
-        </p>
+        </section>
       </div>
-    </main>
+
+      {/* ── FOOTER ──────────────────────────────────────────────────────────── */}
+      <footer style={{ borderTop: "1px solid var(--border)", padding: "1.5rem", marginTop: "1rem" }}>
+        <div style={{ maxWidth: 1100, margin: "0 auto", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
+          <span style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: "0.8rem", color: "var(--text)", letterSpacing: "-0.01em" }}>AQI_FORECAST</span>
+          <p style={{ fontSize: "0.72rem", color: "var(--muted)", textAlign: "center" }}>
+            Data from{" "}
+            <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "none" }}>
+              Open-Meteo API
+            </a>
+            {" · "}Random Forest model{" · "}For informational purposes only
+          </p>
+          <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.65rem", color: "var(--muted)" }}>© 2025</span>
+        </div>
+      </footer>
+    </div>
   );
 }

@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
       latitude: String(latitude),
       longitude: String(longitude),
       hourly:
-        "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,ammonia,us_aqi",
+        "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,us_aqi",
       current: "us_aqi",
       past_days: "3",
       forecast_days: "1",
@@ -70,7 +70,6 @@ export async function POST(req: NextRequest) {
       nitrogen_dioxide: (number | null)[];
       sulphur_dioxide: (number | null)[];
       ozone: (number | null)[];
-      ammonia: (number | null)[];
       us_aqi: (number | null)[];
     };
 
@@ -83,7 +82,6 @@ export async function POST(req: NextRequest) {
     const NO2_daily = toDailyAvg(hourly.nitrogen_dioxide, 4);
     const SO2_daily = toDailyAvg(hourly.sulphur_dioxide, 4);
     const O3_daily = toDailyAvg(hourly.ozone, 4);
-    const NH3_daily = toDailyAvg(hourly.ammonia, 4);
     const AQI_daily = toDailyAvg(hourly.us_aqi, 4);
 
     // Current pollutant snapshot = today's (day index 3) values
@@ -94,7 +92,6 @@ export async function POST(req: NextRequest) {
       NO2: +NO2_daily[3].toFixed(1),
       SO2: +SO2_daily[3].toFixed(1),
       O3: +O3_daily[3].toFixed(1),
-      NH3: +NH3_daily[3].toFixed(1),
     };
 
     // Current US AQI (from current conditions or today's average)
@@ -117,7 +114,6 @@ export async function POST(req: NextRequest) {
       NO2: pollutants.NO2,
       SO2: pollutants.SO2,
       O3: pollutants.O3,
-      NH3: pollutants.NH3,
       AQI_lag1: +AQI_lag1.toFixed(1),
       AQI_lag2: +AQI_lag2.toFixed(1),
       AQI_lag3: +AQI_lag3.toFixed(1),
@@ -140,6 +136,7 @@ export async function POST(req: NextRequest) {
     }
 
     const modelData = await modelRes.json();
+    console.log(modelRes);
 
     return NextResponse.json({
       forecast: modelData.forecast,

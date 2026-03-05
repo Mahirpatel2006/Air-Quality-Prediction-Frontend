@@ -1,26 +1,19 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
 export const metadata: Metadata = {
-  title: "AI-Powered AQI 3-Day Forecast",
+  title: "AQI Forecast — AI-Powered 3-Day Air Quality Prediction",
   description:
-    "Predict air quality index for the next 3 days using a machine learning model trained on real atmospheric data.",
+    "Real-time 3-day Air Quality Index forecasts for any city, powered by a Random Forest ML model trained on live atmospheric data.",
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      </head>
       <body>{children}</body>
     </html>
   );

@@ -5,90 +5,53 @@ interface ForecastCardProps {
     aqi: number;
 }
 
-interface AQIInfo {
-    label: string;
-    bgFrom: string;
-    bgTo: string;
-    textColor: string;
-    badgeBg: string;
-    icon: string;
+function getAQIInfo(aqi: number) {
+    if (aqi <= 50) return { label: "Good", color: "#3ecf8e" };
+    if (aqi <= 100) return { label: "Moderate", color: "#f5a623" };
+    if (aqi <= 150) return { label: "Sensitive Groups", color: "#ff7d3f" };
+    if (aqi <= 200) return { label: "Unhealthy", color: "#ff4d4d" };
+    if (aqi <= 300) return { label: "Very Unhealthy", color: "#cf6ee4" };
+    return { label: "Hazardous", color: "#e83a3a" };
 }
 
-function getAQIInfo(aqi: number): AQIInfo {
-    if (aqi <= 50)
-        return {
-            label: "Good",
-            bgFrom: "from-emerald-400/30",
-            bgTo: "to-green-500/20",
-            textColor: "text-emerald-300",
-            badgeBg: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
-            icon: "😊",
-        };
-    if (aqi <= 100)
-        return {
-            label: "Moderate",
-            bgFrom: "from-yellow-400/30",
-            bgTo: "to-amber-500/20",
-            textColor: "text-yellow-300",
-            badgeBg: "bg-yellow-500/20 text-yellow-300 border-yellow-500/40",
-            icon: "😐",
-        };
-    if (aqi <= 200)
-        return {
-            label: "Unhealthy",
-            bgFrom: "from-orange-400/30",
-            bgTo: "to-orange-600/20",
-            textColor: "text-orange-300",
-            badgeBg: "bg-orange-500/20 text-orange-300 border-orange-500/40",
-            icon: "😷",
-        };
-    if (aqi <= 300)
-        return {
-            label: "Very Unhealthy",
-            bgFrom: "from-red-400/30",
-            bgTo: "to-red-600/20",
-            textColor: "text-red-300",
-            badgeBg: "bg-red-500/20 text-red-300 border-red-500/40",
-            icon: "🚨",
-        };
-    return {
-        label: "Hazardous",
-        bgFrom: "from-rose-800/40",
-        bgTo: "to-red-900/30",
-        textColor: "text-rose-300",
-        badgeBg: "bg-rose-900/30 text-rose-300 border-rose-700/40",
-        icon: "☠️",
-    };
-}
+const DAY_LABELS = ["Tomorrow", "Day After", "In 3 Days"];
 
 export default function ForecastCard({ day, aqi }: ForecastCardProps) {
     const info = getAQIInfo(aqi);
     const rounded = Math.round(aqi);
+    const label = DAY_LABELS[day - 1] ?? `Day ${day}`;
 
     return (
         <div
-            className={`relative flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-gradient-to-br ${info.bgFrom} ${info.bgTo} p-6 backdrop-blur-md shadow-xl transition-transform duration-300 hover:-translate-y-1 hover:shadow-2xl`}
+            style={{
+                background: "#0e0e0e",
+                padding: "1.5rem",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.75rem",
+                borderLeft: `3px solid ${info.color}`,
+                transition: "background 0.15s",
+                cursor: "default",
+            }}
+            onMouseEnter={e => (e.currentTarget.style.background = "#141414")}
+            onMouseLeave={e => (e.currentTarget.style.background = "#0e0e0e")}
         >
             {/* Day label */}
-            <span className="text-xs font-semibold uppercase tracking-widest text-white/50">
-                Day {day}
+            <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.6rem", color: "#666", letterSpacing: "0.12em", textTransform: "uppercase" }}>
+                {label}
             </span>
 
-            {/* Icon */}
-            <span className="text-4xl">{info.icon}</span>
-
             {/* AQI value */}
-            <div className={`text-5xl font-extrabold tabular-nums ${info.textColor}`}>
+            <span style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: "3rem", lineHeight: 1, color: info.color }}>
                 {rounded}
-            </div>
+            </span>
 
-            {/* AQI sub-label */}
-            <span className="text-xs text-white/40 -mt-1">AQI</span>
+            <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.55rem", color: "#555", letterSpacing: "0.1em", textTransform: "uppercase" }}>
+                AQI
+            </span>
 
-            {/* Category badge */}
-            <span
-                className={`rounded-full border px-3 py-1 text-xs font-semibold ${info.badgeBg}`}
-            >
+            {/* Badge */}
+            <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem", border: `1px solid ${info.color}30`, color: info.color, background: `${info.color}10`, alignSelf: "flex-start", letterSpacing: "0.02em" }}>
                 {info.label}
             </span>
         </div>
